@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -20,11 +19,10 @@ func NewHandler(store *Store, static fs.FS) *Handler {
 }
 
 type submitReq struct {
-	Preset  string  `json:"preset"`
-	Rate    float64 `json:"rate"`
-	OldVal  float64 `json:"old_val"`
-	Mode    int     `json:"mode"`
-	Session int     `json:"session"`
+	Preset string  `json:"preset"`
+	Rate   float64 `json:"rate"`
+	OldVal float64 `json:"old_val"`
+	Mode   int     `json:"mode"`
 }
 
 type submitResp struct {
@@ -53,8 +51,7 @@ func (h *Handler) HandleSubmit(w http.ResponseWriter, r *http.Request) {
 
 	rec := TrainingRecord{
 		Date:    time.Now().Format("2006-01-02 15:04:05"),
-		Session: req.Session,
-		Rate:    strconv.FormatFloat(req.Rate*100, 'f', 1, 64) + "%",
+		Rate:    req.Rate,
 		OldVal:  req.OldVal,
 		NextVal: next,
 	}

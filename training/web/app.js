@@ -7,8 +7,8 @@ let timeLeft = 0;
 let prepLeft = 0;
 let restLeft = 0;
 let timerInterval = null;
-let presetsData = { last_selected_preset: "默认项目", presets: {} };
-let currentPreset = "默认项目";
+let presetsData = { last_selected_preset: "", presets: {} };
+let currentPreset = "";
 let chartInstance = null;
 let analysisVisible = false;
 
@@ -72,8 +72,10 @@ async function loadPresets() {
   const res = await fetch("/api/presets");
   const data = await res.json();
   presetsData = data;
+  currentPreset = data.last_selected_preset || "";
   renderPresetSelect();
-  switchPreset(data.last_selected_preset || Object.keys(data.presets)[0] || "默认项目");
+  presetSelect.value = currentPreset;
+  if (currentPreset) switchPreset(currentPreset);
 }
 function renderPresetSelect() {
   presetSelect.innerHTML = "";
@@ -96,8 +98,10 @@ async function savePresetsToServer() {
   await fetch("/api/presets", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(presetsData) });
 }
 function switchPreset(name) {
-  currentPreset = name;
-  presetsData.last_selected_preset = name;
+  currentPreset = name || "";
+  presetsData.last_selected_preset = currentPreset;
+  presetSelect.value = currentPreset;
+  if (!currentPreset) return;
   const p = presetsData.presets[name];
   if (p) {
     totalSessions.value = p.total_sessions;
@@ -107,7 +111,6 @@ function switchPreset(name) {
     else { btnModeDirect.classList.add("active"); btnModeInverse.classList.remove("active"); }
   }
   loadLastVal(name);
-  presetSelect.value = name;
 }
 async function loadLastVal(preset) {
   const res = await fetch("/api/data?preset=" + encodeURIComponent(preset));
@@ -120,15 +123,17 @@ async function loadLastVal(preset) {
 }
 
 presetSelect.onchange = () => {
+  const name = presetSelect.value;
+  if (!name) { currentPreset = ""; return; }
   saveCurrentConfigToPreset(currentPreset);
-  switchPreset(presetSelect.value);
+  switchPreset(name);
   savePresetsToServer();
 };
 btnNewPreset.onclick = async () => {
   let name = presetNewName.value.trim();
   if (!name) return alert("项目名称不能为空");
   if (presetsData.presets[name]) return alert("项目已存在");
-  saveCurrentConfigToPreset(currentPreset);
+  if (currentPreset) saveCurrentConfigToPreset(currentPreset);
   presetsData.presets[name] = { total_sessions: 12, session_duration: 60, rest_duration: 15, slider_mode: 0 };
   presetsData.last_selected_preset = name;
   await savePresetsToServer();
@@ -139,15 +144,14 @@ btnNewPreset.onclick = async () => {
 btnDeletePreset.onclick = async () => {
   const name = presetSelect.value;
   if (!name || !presetsData.presets[name]) return;
-  const keys = Object.keys(presetsData.presets);
-  if (keys.length <= 1) return alert("最后一个项目无法删除");
   if (!confirm("确定删除项目【" + name + "】吗？（不会删除训练数据文件）")) return;
   delete presetsData.presets[name];
   if (presetsData.last_selected_preset === name) presetsData.last_selected_preset = "";
-  const fallback = Object.keys(presetsData.presets)[0];
   await savePresetsToServer();
   renderPresetSelect();
-  switchPreset(fallback);
+  const keys = Object.keys(presetsData.presets);
+  if (keys.length > 0) switchPreset(keys[0]);
+  else switchPreset("");
 };
 
 // Copy
@@ -159,10 +163,6 @@ btnCopy.onclick = () => {
 };
 
 // Chart
-function parseRate(rateStr) {
-  if (typeof rateStr === "number") return rateStr;
-  return parseFloat(rateStr) || 0;
-}
 async function updateChart() {
   const res = await fetch("/api/data?preset=" + encodeURIComponent(currentPreset));
   const allData = await res.json();
@@ -174,14 +174,14 @@ async function updateChart() {
 
   if (xMode === 0) {
     labels = allData.map((_, i) => "第" + (i + 1) + "次");
-    values = allData.map(d => yKey === "rate" ? parseRate(d.rate) : d[yKey]);
+    values = allData.map(d => yKey === "rate" ? d.rate : d[yKey]);
     hoverDates = allData.map(d => d.date);
   } else {
     const dateMap = {};
     for (const d of allData) {
       const day = d.date.split(" ")[0];
       if (!dateMap[day]) dateMap[day] = [];
-      dateMap[day].push(yKey === "rate" ? parseRate(d.rate) : d[yKey]);
+      dateMap[day].push(yKey === "rate" ? d.rate : d[yKey]);
     }
     const sortedDates = Object.keys(dateMap).sort();
     const skipEmpty = chkSkipEmpty.checked;
@@ -314,7 +314,9 @@ function startRest() {
 // Main control
 btnMain.onclick = () => {
   if (state === STATE.STOPPED) {
-    if (!presetsData.presets[currentPreset]) return alert("请选择一个有效的项目");
+    const presetKeys = Object.keys(presetsData.presets);
+    if (presetKeys.length === 0) return alert("请至少新建一个项目");
+    if (!currentPreset) return alert("请至少选择一个项目");
     if (!valInput.value || isNaN(parseFloat(valInput.value))) return alert("请在难度框输入一个初始数字");
     saveCurrentConfigToPreset(currentPreset);
     savePresetsToServer();
@@ -357,7 +359,7 @@ btnSubmit.onclick = async () => {
     const res = await fetch("/api/submit", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ preset: currentPreset, rate: rawRate / 100, old_val: oldVal, mode: mode, session: currentSession })
+      body: JSON.stringify({ preset: currentPreset, rate: rawRate / 100, old_val: oldVal, mode: mode })
     });
     const data = await res.json();
     valInput.value = data.next_val;

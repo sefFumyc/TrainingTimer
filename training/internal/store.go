@@ -21,8 +21,7 @@ type PresetsData struct {
 
 type TrainingRecord struct {
 	Date    string  `json:"date"`
-	Session int     `json:"session"`
-	Rate    string  `json:"rate"`
+	Rate    float64 `json:"rate"`
 	OldVal  float64 `json:"old_val"`
 	NextVal float64 `json:"next_val"`
 }
@@ -51,27 +50,20 @@ func (s *Store) LoadPresets() (*PresetsData, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data := &PresetsData{
-		LastSelectedPreset: "默认项目",
-		Presets: map[string]Preset{
-			"默认项目": {TotalSessions: 12, SessionDuration: 60, RestDuration: 15, SliderMode: 0},
-		},
-	}
-
 	raw, err := os.ReadFile(s.settingsPath())
 	if err != nil {
-		return data, nil
+		return &PresetsData{Presets: map[string]Preset{}}, nil
 	}
 
 	var loaded PresetsData
 	if err := json.Unmarshal(raw, &loaded); err != nil {
-		return data, nil
+		return &PresetsData{Presets: map[string]Preset{}}, nil
 	}
 
-	if loaded.Presets != nil {
-		data = &loaded
+	if loaded.Presets == nil {
+		loaded.Presets = map[string]Preset{}
 	}
-	return data, nil
+	return &loaded, nil
 }
 
 func (s *Store) SavePresets(p *PresetsData) error {

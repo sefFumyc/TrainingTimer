@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestStore_LoadPresets_Default(t *testing.T) {
+func TestStore_LoadPresets_EmptyReturnsEmptyMap(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)
 
@@ -14,11 +14,8 @@ func TestStore_LoadPresets_Default(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadPresets on empty dir should not error: %v", err)
 	}
-	if len(presets.Presets) == 0 {
-		t.Error("expected at least default preset")
-	}
-	if _, ok := presets.Presets["默认项目"]; !ok {
-		t.Error("expected default preset '默认项目'")
+	if len(presets.Presets) != 0 {
+		t.Errorf("expected empty presets map, got %d items", len(presets.Presets))
 	}
 }
 
@@ -74,10 +71,9 @@ func TestStore_SaveRecord(t *testing.T) {
 
 	rec := TrainingRecord{
 		Date:    "2026-07-28 14:00:00",
-		Session: 1,
-		Rate:    "85.0%",
+		Rate:    0.85,
 		OldVal:  1.0,
-		NextVal: 1.5,
+		NextVal: 1.12,
 	}
 	if err := s.SaveRecord("mypreset", rec); err != nil {
 		t.Fatalf("SaveRecord: %v", err)
@@ -87,8 +83,8 @@ func TestStore_SaveRecord(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("expected 1 record, got %d", len(records))
 	}
-	if records[0].Session != 1 {
-		t.Errorf("Session: got %d, want 1", records[0].Session)
+	if records[0].Rate != 0.85 {
+		t.Errorf("Rate: got %v, want 0.85", records[0].Rate)
 	}
 }
 
@@ -96,8 +92,8 @@ func TestStore_SaveRecord_Appends(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)
 
-	s.SaveRecord("test", TrainingRecord{Session: 1, Rate: "80.0%"})
-	s.SaveRecord("test", TrainingRecord{Session: 2, Rate: "90.0%"})
+	s.SaveRecord("test", TrainingRecord{Rate: 0.80})
+	s.SaveRecord("test", TrainingRecord{Rate: 0.90})
 
 	records, _ := s.LoadHistory("test")
 	if len(records) != 2 {
