@@ -113,6 +113,7 @@ function switchPreset(name) {
   currentPreset = name || "";
   presetsData.last_selected_preset = currentPreset;
   presetSelect.value = currentPreset;
+  btnUndo.classList.add("hidden");
   if (!currentPreset) return;
   const p = presetsData.presets[name];
   if (p) {
