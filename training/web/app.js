@@ -389,9 +389,9 @@ btnUndo.onclick = async () => {
     state = STATE.WAIT;
     if (wasStopped) stopTimer();
     rateInput.value = oldRate;
-    rateInput.select();
     inputArea.classList.remove("hidden");
     btnUndo.classList.add("hidden");
+    rateInput.select();
     statusText.textContent = "等待输入成功率";
     statusText.style.color = "#e67e22";
     if (wasStopped) {
