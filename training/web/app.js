@@ -49,6 +49,7 @@ const rateInput = $("rate-input");
 const btnMain = $("btn-main");
 const btnPause = $("btn-pause");
 const btnSubmit = $("btn-submit");
+const btnUndo = $("btn-undo");
 const btnCopy = $("btn-copy-val");
 const btnNewPreset = $("btn-new-preset");
 const btnDeletePreset = $("btn-delete-preset");
@@ -319,6 +320,8 @@ function startSession() {
 
 function onSessionEnd() {
   state = STATE.WAIT;
+  rateInput.value = "";
+  btnUndo.classList.add("hidden");
   inputArea.classList.remove("hidden");
   statusText.textContent = "等待输入成功率";
   statusText.style.color = "#e67e22";
@@ -353,6 +356,7 @@ btnMain.onclick = () => {
     paused = false;
     stopTimer();
     inputArea.classList.add("hidden");
+    btnUndo.classList.add("hidden");
     btnMain.textContent = "开始训练";
     statusText.textContent = "训练已停止";
     statusText.style.color = "";
@@ -365,6 +369,36 @@ btnPause.onclick = () => {
   if (state === STATE.STOPPED || state === STATE.WAIT) return;
   paused = !paused;
   btnPause.textContent = paused ? "继续" : "暂停";
+};
+
+btnUndo.onclick = async () => {
+  if (state !== STATE.REST && state !== STATE.STOPPED) return;
+  try {
+    const res = await fetch("/api/undo", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ preset: currentPreset })
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const oldVal = data.old_val;
+    const oldRate = data.rate * 100;
+    valInput.value = oldVal;
+    const wasStopped = state === STATE.STOPPED;
+    if (!wasStopped) currentSession--;
+    state = STATE.WAIT;
+    if (wasStopped) stopTimer();
+    rateInput.value = oldRate;
+    rateInput.select();
+    inputArea.classList.remove("hidden");
+    btnUndo.classList.add("hidden");
+    statusText.textContent = "等待输入成功率";
+    statusText.style.color = "#e67e22";
+    if (wasStopped) {
+      btnMain.textContent = "停止训练";
+      disableConfig(true);
+    }
+  } catch(e) { /* ignore */ }
 };
 
 btnSubmit.onclick = async () => {
@@ -381,6 +415,7 @@ btnSubmit.onclick = async () => {
     const data = await res.json();
     valInput.value = data.next_val;
     inputArea.classList.add("hidden");
+    btnUndo.classList.remove("hidden");
     statusText.style.color = "";
     if (currentSession < parseInt(totalSessions.value)) {
       currentSession++;

@@ -66,6 +66,53 @@ func (h *Handler) HandleSubmit(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(submitResp{NextVal: next})
 }
 
+type undoReq struct {
+	Preset string `json:"preset"`
+}
+
+type undoResp struct {
+	OldVal  float64 `json:"old_val"`
+	NextVal float64 `json:"next_val"`
+	Rate    float64 `json:"rate"`
+}
+
+func (h *Handler) HandleUndo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", 405)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "bad request", 400)
+		return
+	}
+
+	var req undoReq
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, "bad json", 400)
+		return
+	}
+
+	rec, err := h.store.DeleteLastRecord(req.Preset)
+	if err != nil {
+		log.Printf("DeleteLastRecord error: %v", err)
+		http.Error(w, "failed to undo", 500)
+		return
+	}
+	if rec == nil {
+		http.Error(w, "no records to undo", 400)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(undoResp{
+		OldVal:  rec.OldVal,
+		NextVal: rec.NextVal,
+		Rate:    rec.Rate,
+	})
+}
+
 func (h *Handler) HandleData(w http.ResponseWriter, r *http.Request) {
 	preset := r.URL.Query().Get("preset")
 	if preset == "" {

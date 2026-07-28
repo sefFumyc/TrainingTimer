@@ -34,6 +34,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/", staticHandler)
 	mux.HandleFunc("/api/submit", handler.HandleSubmit)
+	mux.HandleFunc("/api/undo", handler.HandleUndo)
 	mux.HandleFunc("/api/data", handler.HandleData)
 	mux.HandleFunc("/api/presets", handler.HandlePresets)
 

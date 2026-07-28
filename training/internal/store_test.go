@@ -88,6 +88,62 @@ func TestStore_SaveRecord(t *testing.T) {
 	}
 }
 
+func TestStore_DeleteLastRecord_EmptyReturnsNil(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir)
+
+	rec, err := s.DeleteLastRecord("nonexistent")
+	if err != nil {
+		t.Fatalf("DeleteLastRecord on empty should not error: %v", err)
+	}
+	if rec != nil {
+		t.Errorf("expected nil, got %+v", rec)
+	}
+}
+
+func TestStore_DeleteLastRecord_ReturnsAndRemovesLast(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir)
+
+	s.SaveRecord("test", TrainingRecord{Rate: 0.80, OldVal: 1.0, NextVal: 1.2})
+	s.SaveRecord("test", TrainingRecord{Rate: 0.90, OldVal: 1.2, NextVal: 1.4})
+
+	rec, err := s.DeleteLastRecord("test")
+	if err != nil {
+		t.Fatalf("DeleteLastRecord: %v", err)
+	}
+	if rec.Rate != 0.90 || rec.OldVal != 1.2 {
+		t.Errorf("expected last record {Rate:0.90, OldVal:1.2}, got %+v", rec)
+	}
+
+	records, _ := s.LoadHistory("test")
+	if len(records) != 1 {
+		t.Fatalf("expected 1 record after delete, got %d", len(records))
+	}
+	if records[0].Rate != 0.80 {
+		t.Errorf("remaining record should be first: got %v", records[0].Rate)
+	}
+}
+
+func TestStore_DeleteLastRecord_SingleRecord(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir)
+
+	s.SaveRecord("test", TrainingRecord{Rate: 0.75})
+	rec, err := s.DeleteLastRecord("test")
+	if err != nil {
+		t.Fatalf("DeleteLastRecord: %v", err)
+	}
+	if rec.Rate != 0.75 {
+		t.Errorf("expected rate 0.75, got %v", rec.Rate)
+	}
+
+	records, _ := s.LoadHistory("test")
+	if len(records) != 0 {
+		t.Errorf("expected 0 records, got %d", len(records))
+	}
+}
+
 func TestStore_SaveRecord_Appends(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)

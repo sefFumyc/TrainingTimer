@@ -96,6 +96,38 @@ func (s *Store) LoadHistory(preset string) ([]TrainingRecord, error) {
 	return records, nil
 }
 
+func (s *Store) DeleteLastRecord(preset string) (*TrainingRecord, error) {
+	records, err := s.LoadHistory(preset)
+	if err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+
+	last := records[len(records)-1]
+	records = records[:len(records)-1]
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(records) == 0 {
+		if err := os.Remove(s.historyPath(preset)); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	} else {
+		raw, err := json.MarshalIndent(records, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(s.historyPath(preset), raw, 0644); err != nil {
+			return nil, err
+		}
+	}
+
+	return &last, nil
+}
+
 func (s *Store) SaveRecord(preset string, rec TrainingRecord) error {
 	records, err := s.LoadHistory(preset)
 	if err != nil {
