@@ -64,8 +64,19 @@ const btnCloseAnalysis = $("btn-close-analysis");
 
 // Mode
 function getMode() { return btnModeDirect.classList.contains("active") ? 0 : 1; }
-btnModeDirect.onclick = () => { btnModeDirect.classList.add("active"); btnModeInverse.classList.remove("active"); };
-btnModeInverse.onclick = () => { btnModeInverse.classList.add("active"); btnModeDirect.classList.remove("active"); };
+btnModeDirect.onclick = () => { btnModeDirect.classList.add("active"); btnModeInverse.classList.remove("active"); scheduleSave(); };
+btnModeInverse.onclick = () => { btnModeInverse.classList.add("active"); btnModeDirect.classList.remove("active"); scheduleSave(); };
+
+// Auto-save settings with 500ms debounce
+let saveTimer = null;
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (!currentPreset) return;
+    saveCurrentConfigToPreset(currentPreset);
+    savePresetsToServer();
+  }, 500);
+}
 
 // Presets
 async function loadPresets() {
@@ -122,12 +133,14 @@ async function loadLastVal(preset) {
   }
 }
 
+totalSessions.oninput = scheduleSave;
+sessionDuration.oninput = scheduleSave;
+restDuration.oninput = scheduleSave;
+
 presetSelect.onchange = () => {
   const name = presetSelect.value;
   if (!name) { currentPreset = ""; return; }
-  saveCurrentConfigToPreset(currentPreset);
   switchPreset(name);
-  savePresetsToServer();
 };
 btnNewPreset.onclick = async () => {
   let name = presetNewName.value.trim();
@@ -166,7 +179,10 @@ btnCopy.onclick = () => {
 async function updateChart() {
   const res = await fetch("/api/data?preset=" + encodeURIComponent(currentPreset));
   const allData = await res.json();
-  if (!allData || allData.length === 0) { destroyChart(); return; }
+  if (!allData || allData.length === 0) { destroyChart(); $("days-counter").textContent = ""; return; }
+
+  const days = new Set(allData.map(d => d.date.split(" ")[0]));
+  $("days-counter").textContent = "已训练 " + days.size + " 天";
 
   const xMode = parseInt(chartXMode.value);
   const yKey = chartYKey.value;
@@ -212,6 +228,9 @@ async function updateChart() {
   }
 
   destroyChart();
+
+  const isInverse = presetsData.presets[currentPreset]?.slider_mode === 1;
+
   const ctx = chartCanvas.getContext("2d");
   chartInstance = new Chart(ctx, {
     type: "line",
@@ -242,7 +261,7 @@ async function updateChart() {
         }
       },
       scales: {
-        y: { beginAtZero: false },
+        y: { beginAtZero: false, reverse: isInverse },
         x: { ticks: { maxRotation: 45 } }
       }
     }
@@ -318,8 +337,6 @@ btnMain.onclick = () => {
     if (presetKeys.length === 0) return alert("请至少新建一个项目");
     if (!currentPreset) return alert("请至少选择一个项目");
     if (!valInput.value || isNaN(parseFloat(valInput.value))) return alert("请在难度框输入一个初始数字");
-    saveCurrentConfigToPreset(currentPreset);
-    savePresetsToServer();
     currentSession = 1;
     btnMain.textContent = "停止训练";
     paused = false;

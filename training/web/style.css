@@ -51,7 +51,8 @@ hr { border: none; border-top: 1px solid #ddd; margin: 12px 0; }
 /* Analysis Modal */
 .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .modal-content { background: #fff; border-radius: 12px; padding: 20px; width: 90%; max-width: 750px; max-height: 90vh; overflow-y: auto; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; }
+.days-counter { font-size: 13px; color: #7f8c8d; white-space: nowrap; }
 .btn-close { background: none; border: none; font-size: 28px; cursor: pointer; color: #999; }
 .btn-close:hover { color: #333; }
 .modal-controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
