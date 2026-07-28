@@ -1,0 +1,389 @@
+// State machine
+const STATE = { STOPPED: 0, PREP: 1, TRAIN: 2, WAIT: 3, REST: 4 };
+let state = STATE.STOPPED;
+let paused = false;
+let currentSession = 0;
+let timeLeft = 0;
+let prepLeft = 0;
+let restLeft = 0;
+let timerInterval = null;
+let presetsData = { last_selected_preset: "默认项目", presets: {} };
+let currentPreset = "默认项目";
+let chartInstance = null;
+let analysisVisible = false;
+
+// Audio context for beeps
+let audioCtx = null;
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playBeep(freq, duration) {
+  try {
+    initAudio();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.frequency.value = freq;
+    gain.gain.value = 0.3;
+    osc.start();
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.stop(audioCtx.currentTime + duration);
+  } catch(e) { /* silent fail */ }
+}
+function beepDu() { playBeep(800, 0.15); }
+function beepDi() { playBeep(1200, 0.3); }
+
+// DOM refs
+const $ = (id) => document.getElementById(id);
+const presetSelect = $("preset-select");
+const presetNewName = $("preset-new-name");
+const totalSessions = $("total-sessions");
+const sessionDuration = $("session-duration");
+const restDuration = $("rest-duration");
+const valInput = $("val-input");
+const statusText = $("status-text");
+const progressFill = $("progress-fill");
+const inputArea = $("input-area");
+const rateInput = $("rate-input");
+const btnMain = $("btn-main");
+const btnPause = $("btn-pause");
+const btnSubmit = $("btn-submit");
+const btnCopy = $("btn-copy-val");
+const btnNewPreset = $("btn-new-preset");
+const btnDeletePreset = $("btn-delete-preset");
+const btnAnalysis = $("btn-analysis");
+const btnModeDirect = $("mode-direct");
+const btnModeInverse = $("mode-inverse");
+const analysisModal = $("analysis-modal");
+const chartCanvas = $("chart-canvas");
+const chartXMode = $("chart-x-mode");
+const chartYKey = $("chart-y-key");
+const chkSkipEmpty = $("chk-skip-empty");
+const btnCloseAnalysis = $("btn-close-analysis");
+
+// Mode
+function getMode() { return btnModeDirect.classList.contains("active") ? 0 : 1; }
+btnModeDirect.onclick = () => { btnModeDirect.classList.add("active"); btnModeInverse.classList.remove("active"); };
+btnModeInverse.onclick = () => { btnModeInverse.classList.add("active"); btnModeDirect.classList.remove("active"); };
+
+// Presets
+async function loadPresets() {
+  const res = await fetch("/api/presets");
+  const data = await res.json();
+  presetsData = data;
+  renderPresetSelect();
+  switchPreset(data.last_selected_preset || Object.keys(data.presets)[0] || "默认项目");
+}
+function renderPresetSelect() {
+  presetSelect.innerHTML = "";
+  for (const name of Object.keys(presetsData.presets)) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    presetSelect.appendChild(opt);
+  }
+}
+function saveCurrentConfigToPreset(name) {
+  presetsData.presets[name] = {
+    total_sessions: parseInt(totalSessions.value),
+    session_duration: parseInt(sessionDuration.value),
+    rest_duration: parseInt(restDuration.value),
+    slider_mode: getMode()
+  };
+}
+async function savePresetsToServer() {
+  await fetch("/api/presets", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(presetsData) });
+}
+function switchPreset(name) {
+  currentPreset = name;
+  presetsData.last_selected_preset = name;
+  const p = presetsData.presets[name];
+  if (p) {
+    totalSessions.value = p.total_sessions;
+    sessionDuration.value = p.session_duration;
+    restDuration.value = p.rest_duration;
+    if (p.slider_mode === 1) { btnModeDirect.classList.remove("active"); btnModeInverse.classList.add("active"); }
+    else { btnModeDirect.classList.add("active"); btnModeInverse.classList.remove("active"); }
+  }
+  loadLastVal(name);
+  presetSelect.value = name;
+}
+async function loadLastVal(preset) {
+  const res = await fetch("/api/data?preset=" + encodeURIComponent(preset));
+  const data = await res.json();
+  if (data && data.length > 0) {
+    valInput.value = data[data.length - 1].next_val;
+  } else if (!valInput.value) {
+    valInput.value = "1.0";
+  }
+}
+
+presetSelect.onchange = () => {
+  saveCurrentConfigToPreset(currentPreset);
+  switchPreset(presetSelect.value);
+  savePresetsToServer();
+};
+btnNewPreset.onclick = async () => {
+  let name = presetNewName.value.trim();
+  if (!name) return alert("项目名称不能为空");
+  if (presetsData.presets[name]) return alert("项目已存在");
+  saveCurrentConfigToPreset(currentPreset);
+  presetsData.presets[name] = { total_sessions: 12, session_duration: 60, rest_duration: 15, slider_mode: 0 };
+  presetsData.last_selected_preset = name;
+  await savePresetsToServer();
+  renderPresetSelect();
+  switchPreset(name);
+  presetNewName.value = "";
+};
+btnDeletePreset.onclick = async () => {
+  const name = presetSelect.value;
+  if (!name || !presetsData.presets[name]) return;
+  const keys = Object.keys(presetsData.presets);
+  if (keys.length <= 1) return alert("最后一个项目无法删除");
+  if (!confirm("确定删除项目【" + name + "】吗？（不会删除训练数据文件）")) return;
+  delete presetsData.presets[name];
+  if (presetsData.last_selected_preset === name) presetsData.last_selected_preset = "";
+  const fallback = Object.keys(presetsData.presets)[0];
+  await savePresetsToServer();
+  renderPresetSelect();
+  switchPreset(fallback);
+};
+
+// Copy
+btnCopy.onclick = () => {
+  navigator.clipboard.writeText(valInput.value).then(() => {
+    btnCopy.textContent = "已复制";
+    setTimeout(() => { btnCopy.textContent = "复制"; }, 1000);
+  });
+};
+
+// Chart
+function parseRate(rateStr) {
+  if (typeof rateStr === "number") return rateStr;
+  return parseFloat(rateStr) || 0;
+}
+async function updateChart() {
+  const res = await fetch("/api/data?preset=" + encodeURIComponent(currentPreset));
+  const allData = await res.json();
+  if (!allData || allData.length === 0) { destroyChart(); return; }
+
+  const xMode = parseInt(chartXMode.value);
+  const yKey = chartYKey.value;
+  let labels, values, hoverDates;
+
+  if (xMode === 0) {
+    labels = allData.map((_, i) => "第" + (i + 1) + "次");
+    values = allData.map(d => yKey === "rate" ? parseRate(d.rate) : d[yKey]);
+    hoverDates = allData.map(d => d.date);
+  } else {
+    const dateMap = {};
+    for (const d of allData) {
+      const day = d.date.split(" ")[0];
+      if (!dateMap[day]) dateMap[day] = [];
+      dateMap[day].push(yKey === "rate" ? parseRate(d.rate) : d[yKey]);
+    }
+    const sortedDates = Object.keys(dateMap).sort();
+    const skipEmpty = chkSkipEmpty.checked;
+    let plotDates, plotValues;
+    if (skipEmpty) {
+      plotDates = sortedDates;
+      plotValues = sortedDates.map(d => dateMap[d].reduce((a,b) => a+b, 0) / dateMap[d].length);
+    } else {
+      const minDate = new Date(sortedDates[0]);
+      const maxDate = new Date(sortedDates[sortedDates.length - 1]);
+      plotDates = [];
+      plotValues = [];
+      const cursor = new Date(minDate);
+      while (cursor <= maxDate) {
+        const ds = cursor.toISOString().split("T")[0];
+        plotDates.push(ds);
+        if (dateMap[ds]) plotValues.push(dateMap[ds].reduce((a,b) => a+b, 0) / dateMap[ds].length);
+        else plotValues.push(null);
+        cursor.setDate(cursor.getDate() + 1);
+      }
+    }
+    labels = plotDates.map(d => {
+      const parts = d.split("-");
+      return parts[1] + "/" + parts[2];
+    });
+    values = plotValues;
+    hoverDates = plotDates;
+  }
+
+  destroyChart();
+  const ctx = chartCanvas.getContext("2d");
+  chartInstance = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [{
+        label: yKey,
+        data: values,
+        borderColor: "#2980b9",
+        backgroundColor: "rgba(41, 128, 185, 0.1)",
+        pointBackgroundColor: "#2980b9",
+        pointRadius: 5,
+        fill: true,
+        spanGaps: xMode === 1 && !chkSkipEmpty.checked
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        tooltip: {
+          callbacks: {
+            title: function(items) {
+              const idx = items[0].dataIndex;
+              return hoverDates[idx] ? "日期: " + hoverDates[idx] : labels[idx];
+            }
+          }
+        }
+      },
+      scales: {
+        y: { beginAtZero: false },
+        x: { ticks: { maxRotation: 45 } }
+      }
+    }
+  });
+}
+function destroyChart() {
+  if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+}
+
+chartXMode.onchange = () => { chkSkipEmpty.parentElement.style.display = chartXMode.value === "1" ? "" : "none"; updateChart(); };
+chkSkipEmpty.onchange = updateChart;
+chartYKey.onchange = updateChart;
+
+// Analysis modal
+btnAnalysis.onclick = () => { analysisModal.classList.remove("hidden"); document.body.style.overflow = "hidden"; setTimeout(updateChart, 100); };
+btnCloseAnalysis.onclick = () => { analysisModal.classList.add("hidden"); document.body.style.overflow = ""; };
+analysisModal.onclick = (e) => { if (e.target === analysisModal) { analysisModal.classList.add("hidden"); document.body.style.overflow = ""; } };
+
+// Timer
+function stopTimer() { if (timerInterval) { clearInterval(timerInterval); timerInterval = null; } }
+function startTimer() { stopTimer(); timerInterval = setInterval(tick, 1000); }
+
+function tick() {
+  if (paused) return;
+  switch (state) {
+    case STATE.PREP:
+      prepLeft--;
+      if (prepLeft > 0) { beepDu(); statusText.textContent = "准备开始... " + prepLeft + "s"; }
+      else { beepDi(); startSession(); }
+      break;
+    case STATE.TRAIN:
+      if (timeLeft > 0) {
+        timeLeft--;
+        progressFill.style.width = (timeLeft / parseInt(sessionDuration.value) * 100) + "%";
+        statusText.textContent = "组 " + currentSession + " - " + timeLeft + "s";
+        if (timeLeft <= 3 && timeLeft > 0) beepDu();
+        if (timeLeft === 0) { beepDi(); onSessionEnd(); }
+      }
+      break;
+    case STATE.REST:
+      restLeft--;
+      statusText.textContent = "休息中 (" + restLeft + "s)...";
+      if (restLeft <= 3 && restLeft > 0) beepDu();
+      if (restLeft === 0) { beepDi(); startSession(); }
+      break;
+  }
+}
+
+function startSession() {
+  state = STATE.TRAIN;
+  timeLeft = parseInt(sessionDuration.value);
+  progressFill.style.width = "100%";
+  statusText.textContent = "组 " + currentSession + " - " + timeLeft + "s";
+}
+
+function onSessionEnd() {
+  state = STATE.WAIT;
+  inputArea.classList.remove("hidden");
+  statusText.textContent = "等待输入成功率";
+  statusText.style.color = "#e67e22";
+}
+
+function startRest() {
+  state = STATE.REST;
+  restLeft = parseInt(restDuration.value);
+  statusText.textContent = "休息中 (" + restLeft + "s)...";
+}
+
+// Main control
+btnMain.onclick = () => {
+  if (state === STATE.STOPPED) {
+    if (!presetsData.presets[currentPreset]) return alert("请选择一个有效的项目");
+    if (!valInput.value || isNaN(parseFloat(valInput.value))) return alert("请在难度框输入一个初始数字");
+    saveCurrentConfigToPreset(currentPreset);
+    savePresetsToServer();
+    currentSession = 1;
+    btnMain.textContent = "停止训练";
+    paused = false;
+    inputArea.classList.add("hidden");
+    disableConfig(true);
+    state = STATE.PREP;
+    prepLeft = 3;
+    beepDu();
+    statusText.textContent = "准备开始... 3s";
+    statusText.style.color = "";
+    startTimer();
+  } else {
+    state = STATE.STOPPED;
+    paused = false;
+    stopTimer();
+    inputArea.classList.add("hidden");
+    btnMain.textContent = "开始训练";
+    statusText.textContent = "训练已停止";
+    statusText.style.color = "";
+    progressFill.style.width = "0%";
+    disableConfig(false);
+  }
+};
+
+btnPause.onclick = () => {
+  if (state === STATE.STOPPED || state === STATE.WAIT) return;
+  paused = !paused;
+  btnPause.textContent = paused ? "继续" : "暂停";
+};
+
+btnSubmit.onclick = async () => {
+  const rawRate = parseFloat(rateInput.value);
+  if (isNaN(rawRate)) return;
+  const oldVal = parseFloat(valInput.value);
+  const mode = getMode();
+  try {
+    const res = await fetch("/api/submit", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ preset: currentPreset, rate: rawRate / 100, old_val: oldVal, mode: mode, session: currentSession })
+    });
+    const data = await res.json();
+    valInput.value = data.next_val;
+    inputArea.classList.add("hidden");
+    statusText.style.color = "";
+    if (currentSession < parseInt(totalSessions.value)) {
+      currentSession++;
+      startRest();
+    } else {
+      state = STATE.STOPPED;
+      stopTimer();
+      btnMain.textContent = "开始训练";
+      statusText.textContent = "全部训练已完成";
+      progressFill.style.width = "0%";
+      disableConfig(false);
+      if (analysisVisible || !analysisModal.classList.contains("hidden")) updateChart();
+    }
+  } catch(e) {
+    alert("提交失败: " + e.message);
+  }
+};
+
+function disableConfig(disabled) {
+  const els = [presetSelect, btnNewPreset, btnDeletePreset, btnAnalysis, btnModeDirect, btnModeInverse, totalSessions, sessionDuration, restDuration];
+  for (const el of els) el.disabled = disabled;
+}
+
+// Init
+loadPresets();

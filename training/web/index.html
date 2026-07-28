@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全能训练助手</title>
+<link rel="stylesheet" href="/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div id="app">
+  <div id="header">
+    <select id="preset-select"></select>
+    <div id="preset-actions">
+      <input id="preset-new-name" placeholder="新项目名">
+      <button id="btn-new-preset">新建</button>
+      <button id="btn-delete-preset">删除</button>
+    </div>
+    <button id="btn-analysis" class="btn-purple">📈 数据</button>
+  </div>
+
+  <hr>
+
+  <div id="config" class="section">
+    <div class="row">
+      <label>总组数: <input type="number" id="total-sessions" value="12" min="1" max="100"></label>
+      <label>单组时长(s): <input type="number" id="session-duration" value="60" min="1" max="3600"></label>
+    </div>
+    <div class="row">
+      <label>组间休息(s): <input type="number" id="rest-duration" value="15" min="5" max="3600"></label>
+      <label>难度值: <input type="text" id="val-input" value="1.0"></label>
+      <button id="btn-copy-val">复制</button>
+    </div>
+    <div class="row" id="mode-row">
+      <button id="mode-direct" class="mode-btn active">正比例 (越大越难)</button>
+      <button id="mode-inverse" class="mode-btn">反比例 (越小越难)</button>
+    </div>
+  </div>
+
+  <div id="status-area">
+    <div id="status-text">准备就绪</div>
+    <div id="progress-bar"><div id="progress-fill"></div></div>
+  </div>
+
+  <div id="input-area" class="section hidden">
+    <label>本组成功率 (%)</label>
+    <div class="row">
+      <input type="number" id="rate-input" value="85.0" min="0" max="100" step="0.1">
+      <button id="btn-submit" class="btn-green">提交成绩</button>
+    </div>
+  </div>
+
+  <div class="row" id="control-row">
+    <button id="btn-main" class="btn-main">开始训练</button>
+    <button id="btn-pause">暂停</button>
+  </div>
+
+  <div id="info-bar">算法：对数空间 | 灵敏度 0.3 | 目标成功率 68.3%</div>
+</div>
+
+<div id="analysis-modal" class="modal hidden">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>数据分析</h2>
+      <button id="btn-close-analysis" class="btn-close">&times;</button>
+    </div>
+    <div class="modal-controls">
+      <label>横坐标:
+        <select id="chart-x-mode">
+          <option value="0">按次 (全局递增)</option>
+          <option value="1">按日期 (日平均值)</option>
+        </select>
+      </label>
+      <label>纵坐标:
+        <select id="chart-y-key">
+          <option value="next_val">next_val</option>
+          <option value="old_val">old_val</option>
+          <option value="rate">rate</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="chk-skip-empty"> 跳过无数据日期</label>
+    </div>
+    <div class="chart-container">
+      <canvas id="chart-canvas"></canvas>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
