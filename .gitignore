@@ -1,0 +1,4 @@
+*.exe
+*.json
+!training/go.mod
+!training/go.sum
