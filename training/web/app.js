@@ -12,6 +12,9 @@ let currentPreset = "";
 let chartInstance = null;
 let analysisVisible = false;
 
+const DEFAULT_SENS = 0.3;
+const DEFAULT_TARGET = 0.6827;
+
 // Audio context for beeps
 let audioCtx = null;
 function initAudio() {
@@ -41,6 +44,8 @@ const presetNewName = $("preset-new-name");
 const totalSessions = $("total-sessions");
 const sessionDuration = $("session-duration");
 const restDuration = $("rest-duration");
+const sensInput = $("sens-input");
+const targetInput = $("target-input");
 const valInput = $("val-input");
 const statusText = $("status-text");
 const progressFill = $("progress-fill");
@@ -103,7 +108,9 @@ function saveCurrentConfigToPreset(name) {
     total_sessions: parseInt(totalSessions.value),
     session_duration: parseInt(sessionDuration.value),
     rest_duration: parseInt(restDuration.value),
-    slider_mode: getMode()
+    slider_mode: getMode(),
+    sensitivity: parseFloat(sensInput.value),
+    target_rate: parseFloat(targetInput.value)
   };
 }
 async function savePresetsToServer() {
@@ -120,6 +127,8 @@ function switchPreset(name) {
     totalSessions.value = p.total_sessions;
     sessionDuration.value = p.session_duration;
     restDuration.value = p.rest_duration;
+    sensInput.value = p.sensitivity ?? DEFAULT_SENS;
+    targetInput.value = p.target_rate ?? DEFAULT_TARGET;
     if (p.slider_mode === 1) { btnModeDirect.classList.remove("active"); btnModeInverse.classList.add("active"); }
     else { btnModeDirect.classList.add("active"); btnModeInverse.classList.remove("active"); }
   }
@@ -139,6 +148,15 @@ totalSessions.oninput = scheduleSave;
 sessionDuration.oninput = scheduleSave;
 restDuration.oninput = scheduleSave;
 
+function filterDecimal(el) {
+  let v = el.value.replace(/[^0-9.]/g, "");
+  const dot = v.indexOf(".");
+  if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, "");
+  el.value = v;
+}
+sensInput.oninput = () => { filterDecimal(sensInput); scheduleSave(); };
+targetInput.oninput = () => { filterDecimal(targetInput); scheduleSave(); };
+
 presetSelect.onchange = () => {
   const name = presetSelect.value;
   if (!name) { currentPreset = ""; return; }
@@ -149,7 +167,7 @@ btnNewPreset.onclick = async () => {
   if (!name) return alert("项目名称不能为空");
   if (presetsData.presets[name]) return alert("项目已存在");
   if (currentPreset) saveCurrentConfigToPreset(currentPreset);
-  presetsData.presets[name] = { total_sessions: 12, session_duration: 60, rest_duration: 15, slider_mode: 0 };
+  presetsData.presets[name] = { total_sessions: 12, session_duration: 60, rest_duration: 15, slider_mode: 0, sensitivity: DEFAULT_SENS, target_rate: DEFAULT_TARGET };
   presetsData.last_selected_preset = name;
   await savePresetsToServer();
   renderPresetSelect();
@@ -436,7 +454,7 @@ btnSubmit.onclick = async () => {
 };
 
 function disableConfig(disabled) {
-  const els = [presetSelect, btnNewPreset, btnDeletePreset, btnAnalysis, btnModeDirect, btnModeInverse, totalSessions, sessionDuration, restDuration];
+  const els = [presetSelect, btnNewPreset, btnDeletePreset, btnAnalysis, btnModeDirect, btnModeInverse, totalSessions, sessionDuration, restDuration, sensInput, targetInput];
   for (const el of els) el.disabled = disabled;
 }
 

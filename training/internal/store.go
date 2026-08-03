@@ -8,10 +8,12 @@ import (
 )
 
 type Preset struct {
-	TotalSessions    int `json:"total_sessions"`
-	SessionDuration  int `json:"session_duration"`
-	RestDuration     int `json:"rest_duration"`
-	SliderMode       int `json:"slider_mode"`
+	TotalSessions   int     `json:"total_sessions"`
+	SessionDuration int     `json:"session_duration"`
+	RestDuration    int     `json:"rest_duration"`
+	SliderMode      int     `json:"slider_mode"`
+	Sensitivity     float64 `json:"sensitivity"`
+	TargetRate      float64 `json:"target_rate"`
 }
 
 type PresetsData struct {

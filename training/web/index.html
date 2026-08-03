@@ -15,8 +15,8 @@
       <input id="preset-new-name" placeholder="新项目名">
       <button id="btn-new-preset">新建</button>
       <button id="btn-delete-preset">删除</button>
+      <button id="btn-analysis" class="btn-purple">📈 数据</button>
     </div>
-    <button id="btn-analysis" class="btn-purple">📈 数据</button>
   </div>
 
   <hr>
@@ -37,6 +37,14 @@
     </div>
   </div>
 
+  <details id="advanced-card">
+    <summary>高级</summary>
+    <div class="row">
+      <label>灵敏度: <input type="text" id="sens-input" inputmode="decimal" value="0.3"></label>
+      <label>目标成功率: <input type="text" id="target-input" inputmode="decimal" value="0.6827"></label>
+    </div>
+  </details>
+
   <div id="status-area">
     <div id="status-text">准备就绪</div>
     <div id="progress-bar"><div id="progress-fill"></div></div>
@@ -55,8 +63,6 @@
     <button id="btn-main" class="btn-main">开始训练</button>
     <button id="btn-pause">暂停</button>
   </div>
-
-  <div id="info-bar">算法：对数空间 | 灵敏度 0.3 | 目标成功率 68.3%</div>
 </div>
 
 <div id="analysis-modal" class="modal hidden">

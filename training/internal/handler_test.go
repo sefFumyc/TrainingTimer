@@ -71,3 +71,84 @@ func TestHandleUndo_WrongMethod(t *testing.T) {
 		t.Errorf("expected 405, got %d", w.Code)
 	}
 }
+
+func TestHandleSubmit_UsesPresetAlgorithmParams(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir)
+	store.SavePresets(&PresetsData{
+		Presets: map[string]Preset{"test": {Sensitivity: 0.5, TargetRate: 0.9}},
+	})
+	h := NewHandler(store, nil)
+
+	body := `{"preset":"test","rate":0.85,"old_val":100,"mode":0}`
+	req := httptest.NewRequest(http.MethodPost, "/api/submit", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	h.HandleSubmit(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp submitResp
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	// 0.85 < target 0.9 in direct mode -> val must decrease.
+	// With default target 0.6827, 0.85 would increase -> this proves preset params are used.
+	if resp.NextVal >= 100 {
+		t.Errorf("rate below custom target should decrease val, got %v", resp.NextVal)
+	}
+}
+
+func TestHandleSubmit_UnknownPreset_UsesDefaults(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir)
+	h := NewHandler(store, nil)
+
+	body := `{"preset":"nope","rate":0.85,"old_val":100,"mode":0}`
+	req := httptest.NewRequest(http.MethodPost, "/api/submit", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	h.HandleSubmit(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp submitResp
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	// 0.85 > default target 0.6827 in direct mode -> val must increase.
+	if resp.NextVal <= 100 {
+		t.Errorf("rate above default target should increase val, got %v", resp.NextVal)
+	}
+}
+
+func TestHandleSubmit_InvalidPresetParams_FallsBackToDefaults(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir)
+	store.SavePresets(&PresetsData{
+		Presets: map[string]Preset{"test": {Sensitivity: 0, TargetRate: 0}},
+	})
+	h := NewHandler(store, nil)
+
+	body := `{"preset":"test","rate":0.85,"old_val":100,"mode":0}`
+	req := httptest.NewRequest(http.MethodPost, "/api/submit", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	h.HandleSubmit(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp submitResp
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	if resp.NextVal <= 100 {
+		t.Errorf("zero params should fall back to defaults, val should increase, got %v", resp.NextVal)
+	}
+}

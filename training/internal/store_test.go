@@ -3,6 +3,7 @@ package internal
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,35 @@ func TestStore_LoadPresets_Existing(t *testing.T) {
 	p := presets.Presets["test"]
 	if p.TotalSessions != 10 || p.SessionDuration != 30 || p.RestDuration != 10 || p.SliderMode != 1 {
 		t.Errorf("unexpected preset values: %+v", p)
+	}
+}
+
+func TestStore_Preset_AlgorithmParamsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir)
+
+	presets := &PresetsData{
+		LastSelectedPreset: "mine",
+		Presets: map[string]Preset{
+			"mine": {TotalSessions: 5, SessionDuration: 60, RestDuration: 20, SliderMode: 0, Sensitivity: 0.5, TargetRate: 0.9},
+		},
+	}
+	if err := s.SavePresets(presets); err != nil {
+		t.Fatalf("SavePresets: %v", err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatalf("read settings.json: %v", err)
+	}
+	if !strings.Contains(string(raw), `"sensitivity": 0.5`) || !strings.Contains(string(raw), `"target_rate": 0.9`) {
+		t.Errorf("settings.json should contain sensitivity and target_rate fields:\n%s", raw)
+	}
+
+	loaded, _ := s.LoadPresets()
+	p := loaded.Presets["mine"]
+	if p.Sensitivity != 0.5 || p.TargetRate != 0.9 {
+		t.Errorf("algorithm params lost in round trip: %+v", p)
 	}
 }
 

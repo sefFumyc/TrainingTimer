@@ -7,12 +7,12 @@ const (
 	DefaultSensitivity = 0.3
 )
 
-func Adjust(oldVal float64, successRate float64, mode int, sensitivity float64) float64 {
+func Adjust(oldVal float64, successRate float64, mode int, sensitivity float64, targetRate float64) float64 {
 	var error float64
 	if mode == 0 {
-		error = successRate - DefaultTargetRate
+		error = successRate - targetRate
 	} else {
-		error = DefaultTargetRate - successRate
+		error = targetRate - successRate
 	}
 
 	multiplier := math.Pow(10, sensitivity*error)

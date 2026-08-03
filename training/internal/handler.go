@@ -29,6 +29,27 @@ type submitResp struct {
 	NextVal float64 `json:"next_val"`
 }
 
+// algorithmParams returns the sensitivity and target rate for a preset,
+// falling back to defaults when the preset is unknown or its values are invalid.
+func (h *Handler) algorithmParams(preset string) (float64, float64) {
+	sens := DefaultSensitivity
+	target := DefaultTargetRate
+
+	data, err := h.store.LoadPresets()
+	if err != nil {
+		return sens, target
+	}
+	if p, ok := data.Presets[preset]; ok {
+		if p.Sensitivity > 0 {
+			sens = p.Sensitivity
+		}
+		if p.TargetRate > 0 && p.TargetRate <= 1 {
+			target = p.TargetRate
+		}
+	}
+	return sens, target
+}
+
 func (h *Handler) HandleSubmit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", 405)
@@ -47,7 +68,8 @@ func (h *Handler) HandleSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	next := Adjust(req.OldVal, req.Rate, req.Mode, DefaultSensitivity)
+	sens, target := h.algorithmParams(req.Preset)
+	next := Adjust(req.OldVal, req.Rate, req.Mode, sens, target)
 
 	rec := TrainingRecord{
 		Date:    time.Now().Format("2006-01-02 15:04:05"),
