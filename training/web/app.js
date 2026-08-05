@@ -15,12 +15,23 @@ let analysisVisible = false;
 const DEFAULT_SENS = 0.3;
 const DEFAULT_TARGET = 0.6827;
 
-// Audio context for beeps
+// Countdown / beep configuration
+const COUNTDOWN_BEEPS = 5;
+const SHORT_BEEP_FREQ = 800;
+const SHORT_BEEP_DUR = 0.15;
+const LONG_BEEP_FREQ = 1200;
+const LONG_BEEP_DUR = 0.3;
+
+// Audio context for beeps. Beeps are played at `audioCtx.currentTime` — the
+// moment they should ring — rather than pre-scheduled on an absolute clock
+// (see docs/adr/0002): pre-scheduled future osc.start(t) events stay silent
+// in some browsers, while playing at currentTime is reliable everywhere.
 let audioCtx = null;
 function initAudio() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") { const p = audioCtx.resume(); if (p && p.catch) p.catch(() => {}); }
 }
-function playBeepAt(freq, duration, when) {
+function playBeepAt(freq, duration) {
   try {
     initAudio();
     const osc = audioCtx.createOscillator();
@@ -29,38 +40,14 @@ function playBeepAt(freq, duration, when) {
     gain.connect(audioCtx.destination);
     osc.frequency.value = freq;
     gain.gain.value = 0.3;
-    const t = when ?? audioCtx.currentTime;
+    const t = audioCtx.currentTime;
     osc.start(t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
     osc.stop(t + duration);
-    return osc;
-  } catch(e) { return null; }
+  } catch(e) {}
 }
-function beepDu() { return playBeepAt(TrainingBeeps.SHORT_BEEP_FREQ, TrainingBeeps.SHORT_BEEP_DUR); }
-function beepDi() { return playBeepAt(TrainingBeeps.LONG_BEEP_FREQ, TrainingBeeps.LONG_BEEP_DUR); }
-
-// Countdown beeps are scheduled on the audio clock when the countdown starts
-// (see docs/adr/0001), anchored to the predicted zero tick of the countdown,
-// so the long start beep rings exactly when the countdown ends.
-let beepNodes = [];
-function cancelCountdownBeeps() {
-  for (const n of beepNodes) { try { n.stop(); } catch(e) {} }
-  beepNodes = [];
-}
-function scheduleCountdownBeeps(secondsLeft) {
-  cancelCountdownBeeps();
-  try { initAudio(); } catch(e) { return; }
-  if (!audioCtx) return;
-  const wallNow = Date.now();
-  const audioOffset = audioCtx.currentTime - wallNow / 1000;
-  const zeroWallMs = TrainingBeeps.computeZeroTickWall(timerStartWall, wallNow, secondsLeft);
-  const zeroAudio = audioOffset + zeroWallMs / 1000;
-  const t0 = zeroAudio - secondsLeft;
-  for (const item of TrainingBeeps.computeCountdownBeepSchedule(secondsLeft, t0)) {
-    const osc = playBeepAt(item.freq, item.dur, item.t);
-    if (osc) beepNodes.push(osc);
-  }
-}
+function beepDu() { playBeepAt(SHORT_BEEP_FREQ, SHORT_BEEP_DUR); }
+function beepDi() { playBeepAt(LONG_BEEP_FREQ, LONG_BEEP_DUR); }
 
 // DOM refs
 const $ = (id) => document.getElementById(id);
@@ -326,31 +313,31 @@ btnCloseAnalysis.onclick = () => { analysisModal.classList.add("hidden"); docume
 analysisModal.onclick = (e) => { if (e.target === analysisModal) { analysisModal.classList.add("hidden"); document.body.style.overflow = ""; } };
 
 // Timer
-let timerStartWall = 0;
 function stopTimer() { if (timerInterval) { clearInterval(timerInterval); timerInterval = null; } }
-function startTimer() { stopTimer(); timerStartWall = Date.now(); timerInterval = setInterval(tick, 1000); }
+function startTimer() { stopTimer(); timerInterval = setInterval(tick, 1000); }
 
 function tick() {
   if (paused) return;
   switch (state) {
     case STATE.PREP:
       prepLeft--;
-      if (prepLeft > 0) { statusText.textContent = "准备开始... " + prepLeft + "s"; }
-      else { startSession(); }
+      if (prepLeft > 0) { statusText.textContent = "准备开始... " + prepLeft + "s"; beepDu(); }
+      else { beepDi(); startSession(); }
       break;
     case STATE.TRAIN:
       if (timeLeft > 0) {
         timeLeft--;
         progressFill.style.width = (timeLeft / parseInt(sessionDuration.value) * 100) + "%";
         statusText.textContent = "组 " + currentSession + " - " + timeLeft + "s";
-        if (timeLeft <= 3 && timeLeft > 0) beepDu();
+        if (timeLeft <= COUNTDOWN_BEEPS && timeLeft > 0) beepDu();
         if (timeLeft === 0) { beepDi(); onSessionEnd(); }
       }
       break;
     case STATE.REST:
       restLeft--;
       statusText.textContent = "休息中 (" + restLeft + "s)...";
-      if (restLeft === 0) startSession();
+      if (restLeft > 0) { if (restLeft <= COUNTDOWN_BEEPS) beepDu(); }
+      else { beepDi(); startSession(); }
       break;
   }
 }
@@ -360,6 +347,7 @@ function startSession() {
   timeLeft = parseInt(sessionDuration.value);
   progressFill.style.width = "100%";
   statusText.textContent = "组 " + currentSession + " - " + timeLeft + "s";
+  btnUndo.classList.add("hidden");
 }
 
 function onSessionEnd() {
@@ -374,8 +362,8 @@ function onSessionEnd() {
 function startRest() {
   state = STATE.REST;
   restLeft = parseInt(restDuration.value);
-  scheduleCountdownBeeps(restLeft);
   statusText.textContent = "休息中 (" + restLeft + "s)...";
+  if (restLeft > 0 && restLeft <= COUNTDOWN_BEEPS) beepDu();
 }
 
 // Main control
@@ -391,16 +379,16 @@ btnMain.onclick = () => {
     inputArea.classList.add("hidden");
     disableConfig(true);
     state = STATE.PREP;
-    prepLeft = TrainingBeeps.COUNTDOWN_BEEPS;
-    statusText.textContent = "准备开始... " + TrainingBeeps.COUNTDOWN_BEEPS + "s";
+    prepLeft = COUNTDOWN_BEEPS;
+    statusText.textContent = "准备开始... " + COUNTDOWN_BEEPS + "s";
     statusText.style.color = "";
+    btnUndo.classList.add("hidden");
+    beepDu();
     startTimer();
-    scheduleCountdownBeeps(TrainingBeeps.COUNTDOWN_BEEPS);
   } else {
     state = STATE.STOPPED;
     paused = false;
     stopTimer();
-    cancelCountdownBeeps();
     inputArea.classList.add("hidden");
     btnUndo.classList.add("hidden");
     btnMain.textContent = "开始训练";
@@ -414,15 +402,11 @@ btnMain.onclick = () => {
 btnPause.onclick = () => {
   if (state === STATE.STOPPED || state === STATE.WAIT) return;
   paused = !paused;
-  if (paused) cancelCountdownBeeps();
-  else if (state === STATE.PREP) scheduleCountdownBeeps(prepLeft);
-  else if (state === STATE.REST) scheduleCountdownBeeps(restLeft);
   btnPause.textContent = paused ? "继续" : "暂停";
 };
 
 btnUndo.onclick = async () => {
   if (state !== STATE.REST && state !== STATE.STOPPED) return;
-  cancelCountdownBeeps();
   try {
     const res = await fetch("/api/undo", {
       method: "POST",
