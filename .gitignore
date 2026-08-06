@@ -1,6 +1,11 @@
+# 上传规则：仅源码 + 仓库基础设施
+# 上传：Go 源码（training/**/*.go, go.mod）、Web 前端（training/web/**）、本文件
+# 不上传：产物、运行时数据、本地文档、参考代码、本地截图
+
 *.exe
 *.json
-!training/go.mod
-!training/go.sum
-
+Recoil.py
+CONTEXT.md
+docs/
+picture/
 *~
