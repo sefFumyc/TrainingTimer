@@ -9,3 +9,7 @@ Recoil.py
 CONTEXT.md
 docs/
 *~
+
+# 运行时日志
+training/training.log
+training/timetest-run.log

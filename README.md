@@ -34,18 +34,20 @@ go build -o training.exe .
 
 ### 运行
 
-双击 `training.exe`（或命令行执行），会自动启动本地 Web 服务，然后用浏览器访问页面（默认 `http://localhost:8080`，可通过环境变量 `TRAINING_PORT` 修改端口）。
+双击 `training.exe` 即可，程序会启动本地服务并在**内嵌窗口（WebView2）**中打开界面，不再依赖浏览器。需要 Windows 10/11 且系统装有 WebView2 Runtime（Windows 11 已预装；Windows 10 一般随 Edge/Office 自带，缺失时程序会提示安装地址）。
 
 1. 新建一个训练项目，输入初始难度值
 2. 点击「开始训练」，跟随倒计时与提示音完成训练
 3. 每组结束后录入本组成功率
 4. 查看「数据」图表观察难度与成功率的变化趋势
 
+调试时可设置环境变量 `TRAINING_PORT` 修改内部端口（默认 8080）。
+
 ## 目录结构
 
 ```
 ├── training/            # Go 服务端 + 内嵌前端
-│   ├── main.go          # 入口，启动本地 Web 服务
+│   ├── main.go          # 入口，启动本地服务并创建内嵌 WebView2 窗口
 │   ├── internal/        # 算法、存储、HTTP 处理器
 │   └── web/             # 前端页面（app.js / index.html / style.css）
 └── picture/             # 界面截图
@@ -54,9 +56,10 @@ go build -o training.exe .
 ## 技术说明
 
 - Go 后端 + 原生 Web 前端，所有页面和资源通过 `go:embed` 打包进单个可执行文件
+- 界面由内嵌 WebView2 窗口加载本地服务呈现（浏览器不再作为访问通道），窗口关闭即退出程序
 - 后端使用 Go 标准库（`net/http`），数据以 JSON 文件持久化于程序所在目录
-- 前端使用原生 JavaScript，无框架依赖
-- 提示音通过 Web Audio API 即时播放（tick 驱动），避免预排静音问题
+- 前端使用原生 JavaScript（计时状态机为无 DOM 纯模块，由 node --test 单元测试），无框架依赖
+- 提示音通过 Web Audio API 即时播放；训练计时为窗口内单驱动 `setInterval` + 浮点累加墙钟——显示秒与真实秒逐秒对齐、误差不累积，卡顿/休眠恢复后静默补课（见 docs/adr/0006）
 
 ## 许可证
 

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>计时测量</title>
+</head>
+<body style="font-family: sans-serif; padding: 20px;">
+<h3>计时测量进行中…</h3>
+<div id="s" style="font-size: 28px;">0s</div>
+<script>
+window.__gaps = [];
+window.__longs = [];
+try {
+  new PerformanceObserver(list => { for (const e of list.getEntries()) window.__longs.push(e.duration); })
+    .observe({ entryTypes: ["longtask"] });
+} catch(e) {}
+let last = performance.now();
+let audioCtx = null;
+if (location.search.includes("load")) {
+  setInterval(() => { const t0 = performance.now(); while (performance.now() - t0 < 250) {} }, 20000);
+}
+setInterval(() => {
+  const now = performance.now();
+  window.__gaps.push(now - last);
+  last = now;
+  document.getElementById("s").textContent = Math.floor(window.__gaps.length) + "s";
+  // replicate the real app's per-second main-thread work: one WebAudio beep node
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.frequency.value = 800;
+    gain.gain.value = 0.05;
+    const t = audioCtx.currentTime;
+    osc.start(t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    osc.stop(t + 0.15);
+  } catch(e) {}
+}, 1000);
+setInterval(() => {
+  fetch("/api/measure", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ gaps: window.__gaps, longs: window.__longs })
+  });
+  window.__gaps = [];
+  window.__longs = [];
+}, 10000);
+</script>
+</body>
+</html>

@@ -1,12 +1,10 @@
-// State machine
-const STATE = { STOPPED: 0, PREP: 1, TRAIN: 2, WAIT: 3, REST: 4 };
-let state = STATE.STOPPED;
-let paused = false;
-let currentSession = 0;
-let timeLeft = 0;
-let prepLeft = 0;
-let restLeft = 0;
-let timerInterval = null;
+// State machine: pure timing engine + single interval driver (see
+// docs/adr/0005). The embedded window (WebView2) has no hidden-tab state, so
+// the page's own 1s interval keeps real time; wall-clock reconciliation makes
+// any freeze/sleep/suspend jump straight to the true state (catch-up).
+const STATE = ENGINE.STATE;
+const engine = ENGINE.createEngine();
+const clock = ENGINE.createClock();
 let presetsData = { last_selected_preset: "", presets: {} };
 let currentPreset = "";
 let chartInstance = null;
@@ -313,81 +311,70 @@ btnCloseAnalysis.onclick = () => { analysisModal.classList.add("hidden"); docume
 analysisModal.onclick = (e) => { if (e.target === analysisModal) { analysisModal.classList.add("hidden"); document.body.style.overflow = ""; } };
 
 // Timer
-function stopTimer() { if (timerInterval) { clearInterval(timerInterval); timerInterval = null; } }
-function startTimer() { stopTimer(); timerInterval = setInterval(tick, 1000); }
+function currentCfg() {
+  return {
+    sessionDuration: parseInt(sessionDuration.value),
+    restDuration: parseInt(restDuration.value),
+    prepCount: COUNTDOWN_BEEPS
+  };
+}
+function startTimer() {
+  stopTimer();
+ENGINE.clockReset(clock, performance.now(), Date.now());
+  mainTimer = setInterval(onTick, 1000);
+}
+function stopTimer() {
+  if (mainTimer) { clearInterval(mainTimer); mainTimer = null; }
+}
 
-function tick() {
-  if (paused) return;
-  switch (state) {
-    case STATE.PREP:
-      prepLeft--;
-      if (prepLeft > 0) { statusText.textContent = "准备开始... " + prepLeft + "s"; beepDu(); }
-      else { beepDi(); startSession(); }
-      break;
-    case STATE.TRAIN:
-      if (timeLeft > 0) {
-        timeLeft--;
-        progressFill.style.width = (timeLeft / parseInt(sessionDuration.value) * 100) + "%";
-        statusText.textContent = "组 " + currentSession + " - " + timeLeft + "s";
-        if (timeLeft <= COUNTDOWN_BEEPS && timeLeft > 0) beepDu();
-        if (timeLeft === 0) { beepDi(); onSessionEnd(); }
-      }
-      break;
-    case STATE.REST:
-      restLeft--;
-      statusText.textContent = "休息中 (" + restLeft + "s)...";
-      if (restLeft > 0) { if (restLeft <= COUNTDOWN_BEEPS) beepDu(); }
-      else { beepDi(); startSession(); }
-      break;
+// Single driver: the visible page's own interval (see docs/adr/0006).
+// Fires never lose time: the float accumulator steps real seconds exactly
+// (walk), recovers small jank silently (catchup), and fast-forwards fully
+// silent after sleep (freeze).
+let mainTimer = null;
+
+function onTick() {
+  if (engine.paused || engine.state === STATE.STOPPED) return;
+  const t = ENGINE.clockTick(clock, performance.now(), Date.now());
+  if (t.steps <= 0) return;
+  for (let i = 0; i < t.steps; i++) applyStep(ENGINE.step(engine, currentCfg(), t.mode));
+}
+
+function applyStep(ev) {
+  if (ev.beep === "short") beepDu();
+  else if (ev.beep === "long") beepDi();
+  if (ev.status !== null) {
+    statusText.textContent = ev.status;
+    statusText.style.color = "";
   }
-}
-
-function startSession() {
-  state = STATE.TRAIN;
-  timeLeft = parseInt(sessionDuration.value);
-  progressFill.style.width = "100%";
-  statusText.textContent = "组 " + currentSession + " - " + timeLeft + "s";
-  btnUndo.classList.add("hidden");
-}
-
-function onSessionEnd() {
-  state = STATE.WAIT;
-  rateInput.value = "";
-  btnUndo.classList.add("hidden");
-  inputArea.classList.remove("hidden");
-  statusText.textContent = "等待输入成功率";
-  statusText.style.color = "#e67e22";
-}
-
-function startRest() {
-  state = STATE.REST;
-  restLeft = parseInt(restDuration.value);
-  statusText.textContent = "休息中 (" + restLeft + "s)...";
-  if (restLeft > 0 && restLeft <= COUNTDOWN_BEEPS) beepDu();
+if (ev.progress !== null) progressFill.style.width = ev.progress + "%";
+  // No clock reset on phase boundaries: the accumulator must stay continuous.
+  // Re-anchoring mid-interval-phase makes the next delivery land before the
+  // anchor, producing steps=0 and a visibly stuck second (see docs/adr/0006).
+  if (ev.sessionStart) btnUndo.classList.add("hidden");
+  if (ev.sessionEnd) {
+    rateInput.value = "";
+    inputArea.classList.remove("hidden");
+    statusText.style.color = "#e67e22";
+  }
 }
 
 // Main control
 btnMain.onclick = () => {
-  if (state === STATE.STOPPED) {
+  if (engine.state === STATE.STOPPED) {
     const presetKeys = Object.keys(presetsData.presets);
     if (presetKeys.length === 0) return alert("请至少新建一个项目");
     if (!currentPreset) return alert("请至少选择一个项目");
     if (!valInput.value || isNaN(parseFloat(valInput.value))) return alert("请在难度框输入一个初始数字");
-    currentSession = 1;
-    btnMain.textContent = "停止训练";
-    paused = false;
+    ENGINE.setPaused(engine, false);
     inputArea.classList.add("hidden");
     disableConfig(true);
-    state = STATE.PREP;
-    prepLeft = COUNTDOWN_BEEPS;
-    statusText.textContent = "准备开始... " + COUNTDOWN_BEEPS + "s";
-    statusText.style.color = "";
+    btnMain.textContent = "停止训练";
     btnUndo.classList.add("hidden");
-    beepDu();
+    applyStep(ENGINE.startRun(engine, COUNTDOWN_BEEPS));
     startTimer();
   } else {
-    state = STATE.STOPPED;
-    paused = false;
+    ENGINE.stopRun(engine);
     stopTimer();
     inputArea.classList.add("hidden");
     btnUndo.classList.add("hidden");
@@ -400,13 +387,15 @@ btnMain.onclick = () => {
 };
 
 btnPause.onclick = () => {
-  if (state === STATE.STOPPED || state === STATE.WAIT) return;
-  paused = !paused;
-  btnPause.textContent = paused ? "继续" : "暂停";
+  if (engine.state === STATE.STOPPED || engine.state === STATE.WAIT) return;
+  ENGINE.setPaused(engine, !engine.paused);
+  btnPause.textContent = engine.paused ? "继续" : "暂停";
+  if (engine.paused) stopTimer();
+  else startTimer();
 };
 
 btnUndo.onclick = async () => {
-  if (state !== STATE.REST && state !== STATE.STOPPED) return;
+  if (engine.state !== STATE.REST && engine.state !== STATE.STOPPED) return;
   try {
     const res = await fetch("/api/undo", {
       method: "POST",
@@ -418,9 +407,9 @@ btnUndo.onclick = async () => {
     const oldVal = data.old_val;
     const oldRate = data.rate * 100;
     valInput.value = oldVal;
-    const wasStopped = state === STATE.STOPPED;
-    if (!wasStopped) currentSession--;
-    state = STATE.WAIT;
+    const wasStopped = engine.state === STATE.STOPPED;
+    if (!wasStopped) engine.session--;
+    ENGINE.setWait(engine);
     if (wasStopped) stopTimer();
     rateInput.value = oldRate;
     inputArea.classList.remove("hidden");
@@ -451,11 +440,11 @@ btnSubmit.onclick = async () => {
     inputArea.classList.add("hidden");
     btnUndo.classList.remove("hidden");
     statusText.style.color = "";
-    if (currentSession < parseInt(totalSessions.value)) {
-      currentSession++;
-      startRest();
+    if (engine.session < parseInt(totalSessions.value)) {
+      engine.session++;
+      applyStep(ENGINE.startRest(engine, currentCfg()));
     } else {
-      state = STATE.STOPPED;
+      ENGINE.stopRun(engine);
       stopTimer();
       btnMain.textContent = "开始训练";
       statusText.textContent = "全部训练已完成";
